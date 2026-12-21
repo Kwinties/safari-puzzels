@@ -21,7 +21,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--paper);color:var(--ink);font:18px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip}
-button{font:inherit;color:inherit;cursor:pointer}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .wrap{max-width:1180px;margin:auto;padding:0 max(4vw,14px)}
 .kicker{display:block;font:700 13px/1.2 Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--rust)}
@@ -82,6 +82,20 @@ footer{text-align:center;color:var(--soft);font-size:15px;padding:34px 0 40px}
 .tok.v{background:var(--red);border-color:var(--red);color:#fff}
 .tok.bad{border-color:var(--red);box-shadow:0 0 0 3px #a8281e99}
 .x{font:700 clamp(20px,4vw,34px)/1 Arial,sans-serif;color:#8a2a1c}
+.notes{position:absolute;inset:4%;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);pointer-events:none}
+.notes span{display:grid;place-items:center;font:800 clamp(10px,2.6vw,15px)/1 Arial,sans-serif;color:#1f3a8a;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff}
+.notes span.v{color:var(--red)}
+.notes span.cur{background:#f3c35a;border-radius:3px;text-shadow:none;color:#2e2620}
+.mode{display:grid;grid-template-columns:1fr 1fr;border:2px solid #5a3a1e;border-radius:12px;overflow:hidden}
+.mode button{border:0;background:var(--card);min-height:48px;font-weight:700;font-size:16px;padding:0 8px}
+.mode button+button{border-left:2px solid #5a3a1e}
+.mode button[aria-pressed=true]{background:#5a3a1e;color:#fff}
+.mode button:disabled{opacity:.45;cursor:default}
+.pi{vertical-align:-3px;display:inline-block}
+.mini{margin-top:6px;border:1.5px solid #5a3a1e;background:var(--card);border-radius:99px;min-height:38px;padding:0 14px;font-size:15px;font-weight:700}
+.dlg h3{font:700 20px var(--serif);text-align:left;margin:16px 0 6px}
+.dlg ul{text-align:left;margin:0;padding-left:22px}
+.dlg ul li{margin-bottom:6px}
 .hint{font-size:15px;color:var(--soft);margin:8px 2px 0}
 .panel{display:flex;flex-direction:column;gap:12px;padding:16px}
 .pick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 8px}
@@ -179,10 +193,11 @@ footer{text-align:center;color:var(--soft);font-size:15px;padding:34px 0 40px}
   <div class="play">
     <div>
       <div class="board" id="board"></div>
-      <p class="hint">Kies iemand, en tik op een vakje om die persoon neer te zetten. Tik nog eens om weg te halen. Met ✕ zet je kruisjes.</p>
+      <p class="hint">Kies iemand en tik op een vakje om die persoon neer te zetten (nog eens tikken haalt weg). Met <b><svg class="pi" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20l1.2-5.2L15.5 4.5a2.1 2.1 0 0 1 3 3L8.2 17.8z" fill="#f3c35a" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.6 6.4l4 4M4 20l4.2-2.2" stroke="currentColor" stroke-width="1.8"/></svg> Potlood</b> zet je kleine letters op alle plekken waar iemand misschien staat. Met ✕ zet je kruisjes.</p>
     </div>
     <div class="panel card">
       <div class="pick" id="pick" role="group" aria-label="Kies wie je neerzet"></div>
+      <div class="mode" role="group" aria-label="Hoe zet je iemand neer"><button id="mPlace">Neerzetten</button><button id="mPen"><svg class="pi" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20l1.2-5.2L15.5 4.5a2.1 2.1 0 0 1 3 3L8.2 17.8z" fill="#f3c35a" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.6 6.4l4 4M4 20l4.2-2.2" stroke="currentColor" stroke-width="1.8"/></svg> Potlood</button></div>
       <div class="current" id="current"></div>
       <div class="acts">
         <button id="undo">↶ Terug</button>
@@ -236,13 +251,22 @@ const RULES = [
   'De moordenaar is de enige verdachte die <b>alleen met het slachtoffer</b> in een ruimte was.',
   'Elke zaak heeft precies één oplossing, en je vindt hem met logisch nadenken. Gokken is nooit nodig.',
 ];
+const TOOLS = `<h3>Zo werkt het bord</h3><ul>
+  <li><b>Neerzetten:</b> kies iemand en tik op een vakje. Nog eens tikken haalt die persoon weg.</li>
+  <li><b><svg class="pi" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20l1.2-5.2L15.5 4.5a2.1 2.1 0 0 1 3 3L8.2 17.8z" fill="#f3c35a" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.6 6.4l4 4M4 20l4.2-2.2" stroke="currentColor" stroke-width="1.8"/></svg> Potlood:</b> zet kleine letters op alle plekken waar iemand misschien staat, zoveel als je wilt. Zet je die persoon daarna echt neer, dan verdwijnen de potloodletters vanzelf.</li>
+  <li><b>✕ Kruisje:</b> markeer vakjes waar volgens jou niemand staat.</li>
+  <li><b>Aanwijzing afstrepen:</b> tik op een zin om hem door te strepen.</li>
+  <li><b>Terug</b> maakt je laatste zet ongedaan, <b>Controleer</b> laat zien of wat er staat klopt, <b>Tip</b> helpt je op weg.</li>
+</ul>`;
 let S = null; // { cur, sel, view, b: { [caseId]: { p:{id:cell}, x:[cells], done:[keys], hints, solved } } }
 let hist = [];
 let marks = { bad: [], hl: -1 };
 let solArmed = false;
 
 const kase = () => CASES[S.cur];
-const bsOf = (c) => (S.b[c.id] = S.b[c.id] || { p: {}, x: [], done: [], hints: 0, solved: false });
+const bsOf = (c) => { const b = (S.b[c.id] = S.b[c.id] || { p: {}, x: [], n: {}, done: [], hints: 0, solved: false }); if (!b.n) b.n = {}; return b; };
+const pen = () => S.mode === 'pen' && S.sel !== 'X';
+const noteCount = (b, id) => Object.keys(b.n).filter((i) => b.n[i].includes(id)).length;
 const bs = () => bsOf(kase());
 const person = (id) => kase().people.find((p) => p.id === id);
 const cellName = (i) => `rij ${Math.floor(i / kase().cols) + 1}, kolom ${i % kase().cols + 1}`;
@@ -270,7 +294,8 @@ function statusOf(c) {
   const b = S.b[c.id];
   if (b && b.solved) return `<span class="status done">✓ Opgelost</span>`;
   const n = b ? Object.keys(b.p).length : 0;
-  return n ? `<span class="status busy">Bezig · ${n} van 9 geplaatst</span>` : `<span class="status">Nieuw</span>`;
+  const started = b && (n || b.x.length || (b.n && Object.keys(b.n).length));
+  return started ? `<span class="status busy">Bezig · ${n} van 9 geplaatst</span>` : `<span class="status">Nieuw</span>`;
 }
 function renderHome() {
   const solved = CASES.filter((c) => S.b[c.id] && S.b[c.id].solved).length;
@@ -304,7 +329,17 @@ function renderCase() {
   const next = S.cur < CASES.length - 1 ? `<button class="big" data-go="${S.cur + 1}">Zaak ${S.cur + 2} ›</button>` : '<span></span>';
   $('casenav').innerHTML = `${prev}<button class="big" data-home="1">Alle zaken</button>${next}`;
   say(b.solved ? `Opgelost! De moordenaar is ${person(c.murderer).name}.` : '', b.solved ? 'good' : '');
-  renderPick(); renderCurrent(); renderPeople(); renderBoard();
+  renderPick(); renderMode(); renderCurrent(); renderPeople(); renderBoard();
+}
+function renderMode() {
+  $('mPlace').setAttribute('aria-pressed', String(!pen()));
+  $('mPen').setAttribute('aria-pressed', String(pen()));
+  $('mPlace').disabled = $('mPen').disabled = S.sel === 'X';
+}
+function setMode(m) {
+  if (S.sel === 'X') S.sel = 'A';
+  S.mode = m; save(); renderPick(); renderMode(); renderCurrent(); renderBoard();
+  say(m === 'pen' ? 'Potlood staat aan: tik op vakjes om kleine letters te zetten.' : '');
 }
 function renderPick() {
   const b = bs();
@@ -323,8 +358,11 @@ function renderCurrent() {
     return;
   }
   const p = person(S.sel) || kase().people[0];
-  const where = b.p[p.id] !== undefined ? `staat op ${cellName(b.p[p.id])}` : 'nog niet geplaatst';
-  $('current').innerHTML = `<span class="face">${p.face}</span><div><div class="who">${p.id} · ${esc(p.name)}</div><div class="where">${p.g === 'f' ? 'vrouw' : 'man'} · ${where}</div>${clueButtons(p)}</div>`;
+  const nc = noteCount(b, p.id);
+  const where = b.p[p.id] !== undefined ? `staat op ${cellName(b.p[p.id])}` : nc ? `in potlood op ${nc} ${nc === 1 ? 'plek' : 'plekken'}` : 'nog niet geplaatst';
+  const help = pen() ? `<div class="where" style="color:#1f3a8a"><svg class="pi" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20l1.2-5.2L15.5 4.5a2.1 2.1 0 0 1 3 3L8.2 17.8z" fill="#f3c35a" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.6 6.4l4 4M4 20l4.2-2.2" stroke="currentColor" stroke-width="1.8"/></svg> Tik op vakjes waar ${esc(p.name)} misschien staat. Weet je het zeker? Zet dan <b>Neerzetten</b> aan en tik op de goede plek.</div>` : '';
+  const wipe = nc ? `<button class="mini" id="wipe">Wis de potlood-${p.id}'s</button>` : '';
+  $('current').innerHTML = `<span class="face">${p.face}</span><div><div class="who">${p.id} · ${esc(p.name)}</div><div class="where">${p.g === 'f' ? 'vrouw' : 'man'} · ${where}</div>${help}${clueButtons(p)}${wipe}</div>`;
 }
 function renderPeople() {
   $('people').innerHTML = kase().people.map((p) => `<li class="${p.id === 'V' ? 'vic' : ''} ${S.sel === p.id ? 'sel' : ''}">
@@ -333,7 +371,7 @@ function renderPeople() {
 }
 function renderBoard() {
   const c = kase(), b = bs(), g = c.geo;
-  const at = {};
+  const at = {}, ids = c.people.map((p) => p.id);
   for (const id in b.p) at[b.p[id]] = id;
   const rows = new Set(), cols = new Set();
   for (const id in b.p) { rows.add(Math.floor(b.p[id] / c.cols)); cols.add(b.p[id] % c.cols); }
@@ -344,13 +382,15 @@ function renderBoard() {
     const left = (g.pad + k * g.cell) / g.w * 100, top = (g.pad + r * g.cell) / g.h * 100;
     const sz = g.cell / g.w * 100, szh = g.cell / g.h * 100;
     const dim = !who && !c.blocked.includes(i) && (rows.has(r) || cols.has(k));
-    const inner = who ? `<span class="tok ${who === 'V' ? 'v' : ''} ${marks.bad.includes(who) ? 'bad' : ''}">${who}</span>` : b.x.includes(i) ? '<span class="x">✕</span>' : '';
-    const label = `Rij ${r + 1}, kolom ${k + 1}` + (who ? ', ' + person(who).name : '');
+    const ns = !who && !b.x.includes(i) && b.n[i] ? b.n[i] : [];
+    const notes = ns.length ? `<span class="notes">${ids.map((id) => `<span class="${id === 'V' ? 'v' : ''}${id === S.sel && ns.includes(id) ? ' cur' : ''}">${ns.includes(id) ? id : ''}</span>`).join('')}</span>` : '';
+    const inner = who ? `<span class="tok ${who === 'V' ? 'v' : ''} ${marks.bad.includes(who) ? 'bad' : ''}">${who}</span>` : b.x.includes(i) ? '<span class="x">✕</span>' : notes;
+    const label = `Rij ${r + 1}, kolom ${k + 1}` + (who ? ', ' + person(who).name : '') + (ns.length ? ', potlood: ' + ns.join(' ') : '');
     cells += `<button class="c${dim ? ' dim' : ''}${marks.hl === i ? ' hl' : ''}" data-i="${i}" aria-label="${esc(label)}" style="left:${left}%;top:${top}%;width:${sz}%;height:${szh}%">${inner}</button>`;
   }
   $('board').innerHTML = c.svg + `<div class="ov">${cells}</div>`;
 }
-function select(id) { S.sel = id; save(); renderPick(); renderCurrent(); renderPeople(); }
+function select(id) { S.sel = id; save(); renderPick(); renderMode(); renderCurrent(); renderPeople(); renderBoard(); }
 
 /* ---------- spelen ---------- */
 function tapCell(i) {
@@ -361,6 +401,16 @@ function tapCell(i) {
     if (here) { say('Daar staat al iemand.'); return; }
     push();
     b.x = b.x.includes(i) ? b.x.filter((v) => v !== i) : [...b.x, i];
+    if (b.x.includes(i)) delete b.n[i];
+    say('');
+  } else if (pen()) {
+    if (c.blocked.includes(i)) { say('Op dit voorwerp kan niemand staan.', 'warn'); renderBoard(); return; }
+    if (here) { say(`Daar staat ${person(here).name} al vast.`); return; }
+    push();
+    const arr = b.n[i] || [];
+    b.n[i] = arr.includes(S.sel) ? arr.filter((v) => v !== S.sel) : [...arr, S.sel];
+    if (!b.n[i].length) delete b.n[i];
+    b.x = b.x.filter((v) => v !== i);
     say('');
   } else {
     if (c.blocked.includes(i)) { say('Op dit voorwerp kan niemand staan.', 'warn'); renderBoard(); return; }
@@ -370,6 +420,8 @@ function tapCell(i) {
       if (here) delete b.p[here];
       b.p[S.sel] = i;
       b.x = b.x.filter((v) => v !== i);
+      delete b.n[i];
+      for (const key of Object.keys(b.n)) { b.n[key] = b.n[key].filter((v) => v !== S.sel); if (!b.n[key].length) delete b.n[key]; }
       const r = Math.floor(i / c.cols), k = i % c.cols;
       const clash = Object.keys(b.p).filter((id) => id !== S.sel && (Math.floor(b.p[id] / c.cols) === r || b.p[id] % c.cols === k));
       if (clash.length) say(`Let op: ${clash.map((id) => person(id).name).join(' en ')} staat al in deze rij of kolom.`, 'warn');
@@ -377,6 +429,12 @@ function tapCell(i) {
     }
   }
   save(); renderPick(); renderCurrent(); renderBoard();
+}
+function wipeNotes() {
+  const b = bs(), id = S.sel;
+  push();
+  for (const key of Object.keys(b.n)) { b.n[key] = b.n[key].filter((v) => v !== id); if (!b.n[key].length) delete b.n[key]; }
+  save(); renderCurrent(); renderBoard(); say(`De potlood-${id}'s zijn weg.`);
 }
 function check() {
   const c = kase(), b = bs();
@@ -419,13 +477,13 @@ function undo() {
   S.b[kase().id] = JSON.parse(hist.pop());
   Object.assign(S.b[kase().id], { hints, solved });
   marks = { bad: [], hl: -1 };
-  save(); renderPick(); renderCurrent(); renderPeople(); renderBoard(); say('');
+  save(); renderPick(); renderMode(); renderCurrent(); renderPeople(); renderBoard(); say('');
 }
 let clearArmed = 0;
 function clearBoard() {
   if (Date.now() - clearArmed > 3000) { clearArmed = Date.now(); say('Weet je het zeker? Tik nog een keer op Wissen.', 'warn'); return; }
   push();
-  S.b[kase().id] = { p: {}, x: [], done: [], hints: bs().hints, solved: false };
+  S.b[kase().id] = { p: {}, x: [], n: {}, done: [], hints: bs().hints, solved: false };
   clearArmed = 0; marks = { bad: [], hl: -1 };
   save(); renderCase(); say('Het bord is leeg.');
 }
@@ -446,7 +504,7 @@ function openDlg(html) {
 }
 function closeDlg() { $('ovl').hidden = true; if (lastFocus) lastFocus.focus(); }
 function showRules() {
-  openDlg(`<span class="kicker">Murdoku Safari</span><h2>Spelregels</h2><ol class="rules">${RULES.map((r) => `<li>${r}</li>`).join('')}</ol><div class="btns"><button class="big main" data-close="1">Verder spelen</button></div>`);
+  openDlg(`<span class="kicker">Murdoku Safari</span><h2>Spelregels</h2><ol class="rules">${RULES.map((r) => `<li>${r}</li>`).join('')}</ol>${TOOLS}<div class="btns"><button class="big main" data-close="1">Verder spelen</button></div>`);
 }
 function showWin() {
   const c = kase(), b = bs(), m = person(c.murderer);
@@ -486,7 +544,7 @@ document.addEventListener('click', (e) => {
     b.done = b.done.includes(k) ? b.done.filter((v) => v !== k) : [...b.done, k];
     save(); renderCurrent(); renderPeople(); return;
   }
-  const act = { back: () => go('home'), help: showRules, undo, tip, check, clear: clearBoard, showsol: showSolution }[t.id];
+  const act = { back: () => go('home'), help: showRules, undo, tip, check, clear: clearBoard, showsol: showSolution, mPlace: () => setMode('place'), mPen: () => setMode('pen'), wipe: wipeNotes }[t.id];
   if (act) act();
 });
 $('ovl').addEventListener('click', (e) => { if (e.target === $('ovl')) closeDlg(); });
@@ -496,6 +554,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toUpperCase();
   if (kase().people.some((p) => p.id === k)) select(k);
   else if (k === 'X') select('X');
+  else if (k === 'P' && !e.ctrlKey && !e.metaKey) setMode(pen() ? 'place' : 'pen');
   else if ((e.ctrlKey || e.metaKey) && k === 'Z') { e.preventDefault(); undo(); }
 });
 
