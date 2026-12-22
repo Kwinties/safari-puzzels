@@ -79,8 +79,8 @@ footer{text-align:center;color:var(--soft);font-size:15px;padding:34px 0 40px}
 .board svg{display:block;width:100%;height:auto}
 .board.m-pen{outline:3px solid var(--blue);outline-offset:-3px}
 .board.m-x{outline:3px solid var(--xred);outline-offset:-3px}
-/* potlood en kruisje: slepen markeert vakjes, dus het bord scrolt dan niet mee (knijpen om te zoomen mag wel) */
-.board.m-pen,.board.m-x,.board.m-pen .c,.board.m-x .c{touch-action:pinch-zoom}
+/* potlood en kruisje: slepen markeert vakjes, dus het bord scrolt dan niet mee */
+.board.m-pen,.board.m-x,.board.m-pen .c,.board.m-x .c{touch-action:none}
 .board.m-erase{outline:3px solid #8a8a8a;outline-offset:-3px}
 .ov{position:absolute;inset:0;container-type:inline-size}
 .c:focus-visible{outline:3px solid var(--blue);outline-offset:-3px;z-index:1}
@@ -876,7 +876,19 @@ board.addEventListener('pointermove', (e) => { if (lp && Math.hypot(e.clientX - 
   }
   dragTo(e.clientX, e.clientY);
 });
-for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, (e) => { if (drag && e.pointerId === drag.pid) dragEnd(); });
+// Safari op de iPhone houdt zich niet altijd aan touch-action: daarom ook zelf het scrollen tegenhouden, vanaf de eerste beweging
+board.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 1 && e.cancelable && !bs().solved && ['pen', 'x'].includes(tool || S.mode)) e.preventDefault();
+}, { passive: false });
+window.addEventListener('pointerup', (e) => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  if (!drag.on && !drag.held && e.pointerType === 'touch') {
+    // gewone tik: zelf afhandelen, want na een tegengehouden beweging stuurt Safari soms geen klik meer
+    const i = drag.i; drag = null; eatUntil = Date.now() + 700; focusCell = i; tapCell(i); return;
+  }
+  dragEnd();
+});
+window.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.pid) dragEnd(); });
 window.addEventListener('pointerup', endPress);
 window.addEventListener('pointercancel', endPress);
 board.addEventListener('contextmenu', (e) => e.preventDefault());
