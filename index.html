@@ -79,6 +79,8 @@ footer{text-align:center;color:var(--soft);font-size:15px;padding:34px 0 40px}
 .board svg{display:block;width:100%;height:auto}
 .board.m-pen{outline:3px solid var(--blue);outline-offset:-3px}
 .board.m-x{outline:3px solid var(--xred);outline-offset:-3px}
+/* potlood en kruisje: slepen markeert vakjes, dus het bord scrolt dan niet mee (knijpen om te zoomen mag wel) */
+.board.m-pen,.board.m-x,.board.m-pen .c,.board.m-x .c{touch-action:pinch-zoom}
 .board.m-erase{outline:3px solid #8a8a8a;outline-offset:-3px}
 .ov{position:absolute;inset:0;container-type:inline-size}
 .c:focus-visible{outline:3px solid var(--blue);outline-offset:-3px;z-index:1}
@@ -341,9 +343,9 @@ const RULES = [
 const HOW = [
   [IC.tap, '<b>Kies iemand</b> door op een gezichtje onder het bord te tikken. Tik dan op een vakje om die persoon neer te zetten. Nog eens tikken haalt hem weg.'],
   [svg('<path d="M6 6l12 12M18 6L6 18" stroke="#c62828" stroke-width="3"/>'), 'Staat er iemand, dan krijgen <b>alle andere vakjes in die rij en kolom vanzelf een rood kruisje</b>. Daar kan dus niemand meer staan.'],
-  [IC.pen, '<b>Potlood</b> aan: tik kleine letters op alle plekken waar iemand misschien staat. Zet je die persoon daarna echt neer, dan verdwijnen zijn potloodletters vanzelf.'],
+  [IC.pen, '<b>Potlood</b> aan: tik kleine letters op alle plekken waar iemand misschien staat, of <b>sleep</b> over meerdere vakjes tegelijk. Begin je op een vakje waar de letter al staat, dan haal je hem al slepend weg. Zet je die persoon daarna echt neer, dan verdwijnen zijn potloodletters vanzelf.'],
   [IC.hand, '<b>Vakje ingedrukt houden</b> zet de gekozen persoon meteen definitief neer, ook als het potlood aan staat.'],
-  [IC.x, '<b>Kruisje:</b> zet zelf kruisjes op vakjes waar volgens jou niemand staat.'],
+  [IC.x, '<b>Kruisje:</b> zet zelf kruisjes op vakjes waar volgens jou niemand staat. Ook hier kun je slepen.'],
   [IC.erase, '<b>Gum:</b> tik op een vakje om het helemaal leeg te maken.'],
   [IC.undo, '<b>Terug</b> maakt je laatste zet ongedaan. <b>Tip</b> helpt je op weg; tik nog eens voor een grotere tip.'],
   [svg('<path d="M5 12.5l4.5 4.5L19 7.5" stroke="#3f7a3a" stroke-width="3"/>'), 'Staat iedereen op het bord, dan kijkt het spel <b>vanzelf</b> of het klopt.'],
@@ -497,7 +499,7 @@ function renderLine() {
   el.className = 'line';
   if (winning) { el.innerHTML = '<span>Iedereen staat erop. Even nakijken …</span>'; return; }
   if (b.solved) { el.className = 'line good'; el.innerHTML = `<span>Opgelost! De moordenaar is ${esc(person(kase().murderer).name)}.</span>`; return; }
-  if (tool === 'x') { el.className = 'line info'; el.innerHTML = `<span class="ic">${IC.x}</span><span>Tik op vakjes om zelf een kruisje te zetten of weg te halen.</span>`; return; }
+  if (tool === 'x') { el.className = 'line info'; el.innerHTML = `<span class="ic">${IC.x}</span><span>Tik op vakjes of sleep eroverheen om zelf kruisjes te zetten of weg te halen.</span>`; return; }
   if (tool === 'erase') { el.className = 'line info'; el.innerHTML = `<span class="ic">${IC.erase}</span><span>Tik op een vakje om het leeg te maken.</span>`; return; }
   const p = person(S.sel);
   const clues = p.clues.map((t, k) => b.done.includes(p.id + k) ? `<s>${esc(t)}</s>` : p.html[k]).join(' ');
@@ -517,15 +519,14 @@ function renderPeople() {
     ${clueButtons(p)}</li>`;
   }).join('');
 }
-function renderBoard() {
+function boardCells() {
   const c = kase(), b = bs(), g = c.geo;
   const at = {}, ids = c.people.map((p) => p.id);
   for (const id in b.p) at[b.p[id]] = id;
   const clash = new Set();
   for (const a in b.p) for (const z in b.p) if (a !== z && (rowOf(b.p[a]) === rowOf(b.p[z]) || colOf(b.p[a]) === colOf(b.p[z]))) clash.add(a);
-  let cells = '';
-  for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) {
-    const i = r * c.cols + k;
+  return (i) => {
+    const r = rowOf(i), k = colOf(i);
     const who = at[i];
     const left = (g.pad + k * g.cell) / g.w * 100, top = (g.pad + r * g.cell) / g.h * 100;
     const sz = g.cell / g.w * 100, szh = g.cell / g.h * 100;
@@ -537,8 +538,12 @@ function renderBoard() {
     const bad = marks.bad.includes(who) || clash.has(who);
     const inner = who ? `<span class="tok ${who === 'V' ? 'v' : ''}${b.solved && who === c.murderer && !winning ? ' dader' : ''}${winning ? ' ok' : ''}${who === lastPut ? ' new' : ''}${bad ? ' bad' : ''}${who === S.sel && !b.solved ? ' sel' : ''}" style="${pc(who)};--k:${ids.indexOf(who)}"><span class="fc">${person(who).face}</span><b>${who}</b></span>` : notes;
     const label = `Rij ${r + 1}, kolom ${k + 1}, ${c.roomAt[i]}` + (who ? ', ' + person(who).name : xx ? ', kruisje' : blocked ? ', ' + (c.bname[i] || 'voorwerp') : '') + (ns.length ? ', potlood: ' + ns.join(' ') : '');
-    cells += `<button class="c${xx ? ' xx' : ''}${marks.hl === i ? ' hl' : ''}${c.low.includes(i) ? ' low' : ''}" tabindex="${i === focusCell ? 0 : -1}" data-i="${i}" aria-label="${esc(label)}" style="left:${left}%;top:${top}%;width:${sz}%;height:${szh}%">${inner}</button>`;
-  }
+    return `<button class="c${xx ? ' xx' : ''}${marks.hl === i ? ' hl' : ''}${c.low.includes(i) ? ' low' : ''}" tabindex="${i === focusCell ? 0 : -1}" data-i="${i}" aria-label="${esc(label)}" style="left:${left}%;top:${top}%;width:${sz}%;height:${szh}%">${inner}</button>`;
+  };
+}
+function renderBoard() {
+  const c = kase(), b = bs(), g = c.geo;
+  const cells = Array.from({ length: c.rows * c.cols }, (_, i) => i).map(boardCells()).join('');
   let band = '';
   if (!b.solved && !tool) {
     const txt = person(S.sel).clues.join(' ');
@@ -574,7 +579,7 @@ function togglePen() {
   else S.mode = penOn() ? 'place' : 'pen';
   save(); flash.until = 0;
   renderTools(); renderBoard();
-  say(penOn() ? 'Potlood staat aan. Tik op vakjes om kleine letters te zetten. Ingedrukt houden zet iemand definitief neer.' : 'Potlood staat uit. Tik op een vakje om iemand neer te zetten.', 'info', 5000);
+  say(penOn() ? 'Potlood staat aan. Tik op vakjes of sleep eroverheen om kleine letters te zetten. Ingedrukt houden zet iemand definitief neer.' : 'Potlood staat uit. Tik op een vakje om iemand neer te zetten.', 'info', 5000);
 }
 
 /* ---------- spelen ---------- */
@@ -643,6 +648,58 @@ function tapCell(i, hold) {
   }
   save(); renderPlay();
   if (act === 'place' && Object.keys(b.p).length === c.people.length) checkDone();
+}
+/* slepen met potlood of kruisje: het eerste vakje bepaalt of je zet of weghaalt; één sleep = één keer Terug */
+let drag = null; // { act, id, i, x, y, pid, on, add, n, seen }
+function dragCell(i) {
+  const c = kase(), b = bs(), d = drag;
+  if (d.seen.has(i)) return;
+  d.seen.add(i);
+  if (c.blocked.includes(i) || whoAt(b, i) || autoX(b, i)) return;
+  const crossed = b.x.includes(i), arr = b.n[i] || [];
+  if (d.act === 'x' ? crossed === d.add : arr.includes(d.id) === d.add || (d.add && crossed)) return; // eigen kruisjes blijven staan
+  if (!d.n++) { push(); marks.hl = -1; }
+  if (d.act === 'x') {
+    b.x = d.add ? [...b.x, i] : b.x.filter((v) => v !== i);
+    if (d.add) delete b.n[i];
+  } else {
+    b.n[i] = d.add ? [...arr, d.id] : arr.filter((v) => v !== d.id);
+    if (!b.n[i].length) delete b.n[i];
+  }
+  // alleen dit vakje bijwerken: het element onder de vinger moet tijdens het slepen blijven bestaan
+  const el = document.querySelector(`#board .c[data-i="${i}"]`), t = document.createElement('div');
+  t.innerHTML = boardCells()(i);
+  el.className = t.firstChild.className; el.innerHTML = t.firstChild.innerHTML;
+  el.setAttribute('aria-label', t.firstChild.getAttribute('aria-label'));
+}
+function dragStart() {
+  const d = drag, b = bs();
+  d.on = true; d.n = 0; d.seen = new Set();
+  d.add = autoX(b, d.i) || !(d.act === 'x' ? b.x.includes(d.i) : (b.n[d.i] || []).includes(d.id));
+  try { $('board').setPointerCapture(d.pid); } catch (e) {}
+  dragCell(d.i);
+}
+function dragTo(x, y) {
+  const c = kase(), g = c.geo, d = drag, box = document.querySelector('#board .ov').getBoundingClientRect();
+  const u = g.w / box.width, size = g.cell / u, steps = Math.max(1, Math.ceil(Math.hypot(x - d.x, y - d.y) / (size / 8)));
+  // ook de vakjes tussen twee metingen in, zodat een snelle veeg niets overslaat
+  for (let s = 1; s <= steps; s++) {
+    const k = ((d.x + (x - d.x) * s / steps - box.left) * u - g.pad) / g.cell, r = ((d.y + (y - d.y) * s / steps - box.top) * u - g.pad) / g.cell;
+    if (k < 0 || r < 0 || k >= c.cols || r >= c.rows) continue;
+    // een hoekje aanraken telt niet mee, dat scheelt foutjes bij schuin slepen
+    if (Math.abs(k % 1 - .5) > .38 || Math.abs(r % 1 - .5) > .38) continue;
+    dragCell(Math.floor(r) * c.cols + Math.floor(k));
+  }
+  d.x = x; d.y = y;
+}
+function dragEnd() {
+  const d = drag; drag = null;
+  if (!d || !d.on) return;
+  eatUntil = Date.now() + 700;
+  if (!d.n) { say('Op deze vakjes viel niets te veranderen.', 'info', 2500); return; }
+  save(); renderPlay();
+  const what = d.act === 'x' ? (d.n === 1 ? 'Kruisje' : 'Kruisjes') : 'Potlood-' + d.id;
+  say(`${what} ${d.add ? 'gezet op' : 'weggehaald van'} ${d.n === 1 ? '1 vakje' : d.n + ' vakjes'}.`, 'info', 2500);
 }
 function checkDone() {
   const c = kase(), b = bs();
@@ -728,7 +785,7 @@ const TOUR = [
   ['Welkom, rechercheur', () => mini(['', 'A', '', '', '', 'V', '', '', '']), 'Er is iemand vermoord. De moordenaar was als enige <b>alleen met het slachtoffer</b> in een ruimte. Zoek uit waar iedereen stond.'],
   ['Eén per rij en kolom', () => mini(['x', 'B', 'x', '', 'x', '', '', 'x', '']), 'In elke rij en elke kolom staat <b>precies één persoon</b>. Zet je iemand neer, dan komen de rode kruisjes vanzelf.'],
   ['Kies en zet neer', () => mini(['', '', '', '', 'C', '', '', '', ''], IC.hand), 'Tik op een <b>gezichtje</b> onder het bord. Je leest dan de aanwijzing. Tik daarna op een <b>vakje</b> om die persoon neer te zetten.'],
-  ['Nog niet zeker?', () => mini(['?AD', '', 'x', '', '?A', '', '?DH', '', ''], IC.pen), 'Zet met het <b>potlood</b> kleine letters op plekken die nog kunnen. Met <b>Kruisje</b> streep je een vakje zelf weg.'],
+  ['Nog niet zeker?', () => mini(['?AD', '', 'x', '', '?A', '', '?DH', '', ''], IC.pen), 'Zet met het <b>potlood</b> kleine letters op plekken die nog kunnen. <b>Sleep</b> om er meer tegelijk te zetten. Met <b>Kruisje</b> streep je een vakje zelf weg.'],
   ['Hulp nodig?', () => `<div style="display:flex;gap:18px;margin:26px 0 24px" class="hulp">${IC.undo}${IC.erase}${IC.tip}</div>`, '<b>Terug</b> maakt je laatste zet ongedaan en <b>Gum</b> maakt een vakje leeg. Zit je vast? Tik op <b>Tip</b>. Alle uitleg vind je terug onder het vraagteken.'],
 ];
 function showTour(n) {
@@ -790,9 +847,11 @@ function start(data) {
 let lp = null, eatUntil = 0;
 const board = $('board');
 board.addEventListener('pointerdown', (e) => {
-  eatUntil = 0;
+  if (drag && drag.on && e.pointerId !== drag.pid) { dragEnd(); endPress(); return; } // tweede vinger: zoomen, niet slepen
+  eatUntil = 0; drag = null;
   const el = e.target.closest('.c'); if (!el || (e.pointerType === 'mouse' && e.button !== 0)) return;
-  const i = Number(el.dataset.i);
+  const i = Number(el.dataset.i), act = tool || S.mode;
+  if (!bs().solved && (act === 'pen' || act === 'x')) drag = { act, id: S.sel, i, x: e.clientX, y: e.clientY, pid: e.pointerId, on: false };
   if (bs().solved || kase().blocked.includes(i)) return;
   el.classList.add('press');
   lp = { i, x: e.clientX, y: e.clientY, fired: false, el };
@@ -800,11 +859,24 @@ board.addEventListener('pointerdown', (e) => {
     if (!lp) return;
     lp.fired = true; eatUntil = Date.now() + 60000;
     if (navigator.vibrate) { try { navigator.vibrate(15); } catch (er) {} }
+    const n = hist.length;
     tapCell(lp.i, true);
+    if (drag) { if (bs().solved) drag = null; else drag.held = hist.length > n ? 2 : 1; }
   }, 450);
 });
 const endPress = () => { if (!lp) return; clearTimeout(lp.timer); if (lp.fired) eatUntil = Date.now() + 700; if (lp.el) lp.el.classList.remove('press'); lp = null; };
-board.addEventListener('pointermove', (e) => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 12) endPress(); });
+board.addEventListener('pointermove', (e) => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 12) endPress();
+  if (!drag || e.pointerId !== drag.pid) return;
+  if (!drag.on) {
+    const cw = document.querySelector('#board .c').getBoundingClientRect().width;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= (drag.held ? Math.max(12, cw * .7) : 12)) return;
+    // te lang gewacht met slepen: de persoon die net is neergezet gaat weer weg en het wordt toch een sleep
+    if (drag.held === 2 && hist.length) { S.b[kase().id] = JSON.parse(hist.pop()); flash.until = 0; renderPlay(); }
+    dragStart();
+  }
+  dragTo(e.clientX, e.clientY);
+});
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, (e) => { if (drag && e.pointerId === drag.pid) dragEnd(); });
 window.addEventListener('pointerup', endPress);
 window.addEventListener('pointercancel', endPress);
 board.addEventListener('contextmenu', (e) => e.preventDefault());

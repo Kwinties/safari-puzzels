@@ -1,4 +1,4 @@
-const CACHE = 'murdoku-45a4cb8fa8';
+const CACHE = 'murdoku-df5b810f9a';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
